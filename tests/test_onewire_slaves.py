@@ -38,13 +38,18 @@ BMP085_CORRUPT_PAGE0 = bytes.fromhex(
 
 class TestDecoding(unittest.TestCase):
 
+    def parse(self, ow_id: str) -> onewire_slaves.SlaveId:
+        sid = onewire_slaves.parse_id(ow_id)
+        assert sid is not None, ow_id
+        return sid
+
     def test_parse_id(self):
-        sid = onewire_slaves.parse_id('23.020301000003')
+        sid = self.parse('23.020301000003')
         self.assertEqual((sid.base_version, sid.device_version, sid.subtype.name), (2, 3, 'sht11'))
         self.assertEqual(sid.model, '1wS-sht11')
-        self.assertEqual(onewire_slaves.parse_id('23.020102000003').subtype.name, 'tsl2561')
-        self.assertEqual(onewire_slaves.parse_id('23.020103000003').subtype.name, 'bmp085')
-        self.assertEqual(onewire_slaves.parse_id('23.020104000004').subtype.name, 'hcsr04')
+        self.assertEqual(self.parse('23.020102000003').subtype.name, 'tsl2561')
+        self.assertEqual(self.parse('23.020103000003').subtype.name, 'bmp085')
+        self.assertEqual(self.parse('23.020104000004').subtype.name, 'hcsr04')
         self.assertIsNone(onewire_slaves.parse_id('23.5A3F1C000000'))     # a real DS2433
         self.assertIsNone(onewire_slaves.parse_id('23.020100000003'))     # native subtype: no sensor
         self.assertIsNone(onewire_slaves.parse_id('28.020301000003'))
@@ -172,7 +177,7 @@ class TestSlavePolling(unittest.IsolatedAsyncioTestCase):
     async def test_home_assistant_discovery(self):
         self.configure('Daemon:\n  mqtt-topic: ow\n  extended-topics: true\nDevices:\n  - id: 23.020301000003\n    name: bath\n')
         HassConnector.publish_hass_autodiscovery(self.mqttc)
-        pubs = {t: p for t, p, _ in self.mqttc.mqc.published}
+        pubs = self.mqttc.mqc.payloads()
         humi = component(pubs, '23_020301000003', 'humidity', 'sensor')
         self.assertEqual(humi['state_topic'], 'ow/23.020301000003/humidity')
         self.assertEqual((humi['device_class'], humi['unit_of_measurement'], humi['state_class']),

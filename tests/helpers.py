@@ -2,6 +2,7 @@
 
 import json
 import types
+from typing import Any
 
 import onewire2mqtt.config_reader as config_reader
 from onewire2mqtt.globals import reset_daemon_opts
@@ -13,7 +14,7 @@ class RecordingMqc:
     """Stands in for the paho client: records all publishes."""
 
     def __init__(self):
-        self.published: list[tuple[str, str, bool]] = []
+        self.published: list[tuple[str, str | None, bool]] = []
 
     def publish(self, topic, payload=None, qos=0, retain=False):
         self.published.append((topic, payload, retain))
@@ -28,14 +29,23 @@ class RecordingMqc:
                 return p
         return None
 
+    def payloads(self) -> dict[str, str]:
+        """Last payload per topic ('' for an empty message)."""
+        return {t: p or '' for t, p, _ in self.published}
+
     def topics(self):
         return [t for t, _, _ in self.published]
 
 
-def new_mqtt_client(**kwargs) -> MqttClient:
-    params = dict(mqtt_host='localhost', mqtt_port=1883, mqtt_clientid='ow2mqtt-test', topic_base='onewire/')
+class RecordingMqttClient(MqttClient):
+    """MqttClient with a RecordingMqc instead of the paho client."""
+    mqc: RecordingMqc   # pyright: ignore[reportIncompatibleVariableOverride]
+
+
+def new_mqtt_client(**kwargs) -> RecordingMqttClient:
+    params: dict[str, Any] = dict(mqtt_host='localhost', mqtt_port=1883, mqtt_clientid='ow2mqtt-test', topic_base='onewire/')
     params.update(kwargs)
-    client = MqttClient(**params)
+    client = RecordingMqttClient(**params)
     client.mqc = RecordingMqc()
     return client
 

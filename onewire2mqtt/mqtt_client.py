@@ -7,6 +7,7 @@ import time
 from typing import Callable
 
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
 
 from .globals import logger
 
@@ -60,7 +61,7 @@ class MqttClient:
         self._on_hass_online: Callable[[], None] | None = None
         self._pending: list[mqtt.MQTTMessageInfo] = []   # QoS>0 status messages to be flushed on stop()
 
-        self.mqc = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2, client_id=self.clientid)
+        self.mqc = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2, client_id=self.clientid)
         self.mqc.enable_logger(logging.getLogger('main-logger.paho'))
         self.mqc.on_connect = self._on_connect_callback
         self.mqc.on_disconnect = self._on_disconnect_callback

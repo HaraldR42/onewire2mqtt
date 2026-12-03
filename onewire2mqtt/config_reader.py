@@ -42,7 +42,7 @@ class _ConfigLoader(yaml.SafeLoader):
     pass
 
 
-def _env_constructor(loader: yaml.SafeLoader, node: yaml.Node) -> str:
+def _env_constructor(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> str:
     spec = loader.construct_scalar(node)
     name, sep, default = spec.partition(':')
     value = os.environ.get(name, default if sep else None)

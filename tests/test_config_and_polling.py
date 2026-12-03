@@ -161,7 +161,7 @@ Devices:
     def test_home_assistant_discovery(self):
         self.read(CONFIG)
         HassConnector.publish_hass_autodiscovery(self.mqttc)
-        pubs = {t: p for t, p, _ in self.mqttc.mqc.published}
+        pubs = self.mqttc.mqc.payloads()
 
         temp = component(pubs, '28_000000000001', 'temperature', 'sensor')
         self.assertEqual(temp['state_topic'], 'ow/28.000000000001/temperature')
@@ -295,7 +295,9 @@ Devices:
         self.configure("Devices:\n  - id: 28.000000000001\n    name: t1\n  - id: 1D.000000000005\n    name: cnt\n    References: []\n")
         await self.poll_all()
         mqc = self.mqttc.mqc
-        self.assertEqual(mqc.last('ow/28.000000000001/address'), '28000000000001' + mqc.last('ow/28.000000000001/address')[-2:])
+        address = mqc.last('ow/28.000000000001/address')
+        assert address is not None
+        self.assertEqual(address, '28000000000001' + address[-2:])
         self.assertEqual(mqc.last('ow/28.000000000001/type'), 'DS18B20')
         self.assertEqual(mqc.last('ow/28.000000000001/alarm'), 'OFF')
         self.assertEqual(mqc.last('ow/1D.000000000005/type'), 'DS2423')       # also with explicit (empty) References
@@ -423,7 +425,8 @@ Devices:
             for dev in Device.all_devices.values():
                 dev.start(tg)
                 for p in dev.pollers.values():
-                    p.runtask.cancel()
+                    if p.runtask is not None:
+                        p.runtask.cancel()
         await self.poll_all()
         self.assertEqual(self.mqttc.mqc.last('ow/3A.000000000004/connected'), 'online')
         self.assertIsNone(self.mqttc.mqc.last('ow/3A.0000000000FF/connected'))
@@ -470,7 +473,8 @@ Devices:
             added = await disco.discover_once(tg)
             for dev in added:
                 for p in dev.pollers.values():
-                    p.runtask.cancel()
+                    if p.runtask is not None:
+                        p.runtask.cancel()
         self.assertEqual(len(added), 4)
         self.assertEqual(Device.all_ids['3A.000000000004'].poll_rate, 5)
         self.assertNotIn('28.000000000002', Device.all_ids)
@@ -527,7 +531,7 @@ class TestPowerTopic(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mqc.last('ow/28.000000000001/power'), 'OFF')
 
         HassConnector.publish_hass_autodiscovery(self.mqttc)
-        pubs = {t: p for t, p, _ in mqc.published}
+        pubs = mqc.payloads()
         power = component(pubs, '28_000000000001', 'power', 'binary_sensor')
         self.assertEqual((power['device_class'], power['entity_category']), ('power', 'diagnostic'))
         self.assertEqual(power['state_topic'], 'ow/28.000000000001/power')

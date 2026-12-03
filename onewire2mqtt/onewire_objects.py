@@ -41,6 +41,9 @@ class OwStats:
 
 
 class _StatsMixin:
+    stats: OwStats
+    stats_last: OwStats | None
+
     def get_statistics(self) -> tuple[OwStats, OwStats | None]:
         stats = self.stats.snapshot()
         stats_last = self.stats_last
@@ -353,6 +356,8 @@ class Device(_StatsMixin):
     async def _read_slave_memory(self) -> dict | Exception:
         for attempt in (1, 2):
             try:
+                if self.slave_id is None:
+                    raise ValueError(f'{self} is no 1wS device')
                 mem = await self.bus.read_bytes(f'{self.path}/memory', onewire_slaves.MEMORY_SIZE, uncached=True)
                 return onewire_slaves.decode_memory(self.slave_id.subtype, mem)
             except onewire_slaves.OneWireSlaveDataError as e:
@@ -672,15 +677,13 @@ class Reference:
 
     async def read_temperature_scratchpad(self) -> float:
         """Last conversion result from the scratchpad (CRC checked, one retry), in the configured temperature scale."""
-        for attempt in (1, 2):
-            sp = await self.device.bus.read_bytes(self.read_path, 9, uncached=True)
-            try:
-                celsius = decode_temperature_scratchpad(self.device.family, sp)
-                break
-            except ValueError as e:
-                if attempt == 2:
-                    raise
-                logger.debug(f'Bad scratchpad read from {self} ({e}), retrying')
+        try:
+            celsius = decode_temperature_scratchpad(
+                self.device.family, await self.device.bus.read_bytes(self.read_path, 9, uncached=True))
+        except ValueError as e:
+            logger.debug(f'Bad scratchpad read from {self} ({e}), retrying')
+            celsius = decode_temperature_scratchpad(
+                self.device.family, await self.device.bus.read_bytes(self.read_path, 9, uncached=True))
         return celsius_to_scale(celsius, daemon_opts['temperature-scale'])
 
 
@@ -694,6 +697,8 @@ class Reference:
         if self.prop.startswith(SLAVE_PREFIX):
             name = self.prop[len(SLAVE_PREFIX):]
             if name == onewire_slaves.SUBTYPE_FIELD:
+                if self.device.slave_id is None:
+                    raise ValueError(f'{self.device} is no 1wS device')
                 return self.device.slave_id.subtype.name
             value = (await self.device.read_slave_values())[name]
             return None if value is None else self.data_converter.ow2py(str(value))

@@ -68,6 +68,7 @@ class TestOwServerClient(unittest.IsolatedAsyncioTestCase):
     async def test_reconnect_after_server_closed_connection(self):
         await self.client.read('/28.000000000001/temperature')
         # simulate owserver dropping the persistent connection
+        assert self.client._writer is not None
         self.client._writer.transport.abort()
         self.assertEqual(await self.client.read('/28.000000000001/type'), b'DS18B20')
 

@@ -186,18 +186,21 @@ class OwServerClient:
                 pass
 
     async def _transact(self, msg_type: int, payload: bytes, flags: int, size: int, offset: int) -> tuple[int, bytes]:
-        self._writer.write(HEADER.pack(0, len(payload), msg_type, flags, size, offset) + payload)
-        await self._writer.drain()
+        reader, writer = self._reader, self._writer
+        if reader is None or writer is None:
+            raise OwConnectionError(f'Not connected to {self}')
+        writer.write(HEADER.pack(0, len(payload), msg_type, flags, size, offset) + payload)
+        await writer.drain()
 
         while True:
-            _, payload_len, ret, rflags, rsize, _ = HEADER.unpack(await self._reader.readexactly(HEADER_SIZE))
+            _, payload_len, ret, rflags, rsize, _ = HEADER.unpack(await reader.readexactly(HEADER_SIZE))
             if payload_len == -1:
                 continue    # keep-alive ping while owserver is busy
             break
 
         if payload_len < 0 or payload_len > MAX_PAYLOAD:
             raise OwProtocolError(f'Invalid payload length {payload_len} from {self}')
-        data = await self._reader.readexactly(payload_len) if payload_len > 0 else b''
+        data = await reader.readexactly(payload_len) if payload_len > 0 else b''
         if 0 <= rsize < len(data):
             data = data[:rsize]
 

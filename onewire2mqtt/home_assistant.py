@@ -43,6 +43,13 @@ def _to_json_obj(obj):
     return {k: _to_json_obj(v) for k, v in vars(obj).items() if not k.startswith('_') and v is not None}
 
 
+def _to_json_obj_dict(obj) -> dict:
+    """_to_json_obj for objects and dicts, which always serialize to a dict."""
+    result = _to_json_obj(obj)
+    assert isinstance(result, dict)
+    return result
+
+
 ###################################################################################################################
 #
 # Interface class for generating autodiscovery information
@@ -204,7 +211,7 @@ class HassEntity:
 
     # remember to mark values not for serialization to json as private
     _all_entity_types = dict()
-    _entity_type = None
+    _entity_type: str | None = None
     _config_options = {
         'enabled_by_default':           None,   # Flag which defines if the entity should be enabled when first added.
         'encoding':                     None,   # The encoding of the payloads received.
@@ -238,12 +245,13 @@ class HassEntity:
 
     @classmethod
     def _get_config_opts_recursive(cls) -> dict:
-        if cls.__base__ == object:
+        base = cls.__base__
+        if base is None or not issubclass(base, HassEntity):
             return dict(cls._config_options)
-        return cls._config_options | cls.__base__._get_config_opts_recursive()
+        return cls._config_options | base._get_config_opts_recursive()
 
     @classmethod
-    def get_entity_type(cls) -> str:
+    def get_entity_type(cls) -> str | None:
         return cls._entity_type
 
     @classmethod
@@ -275,15 +283,18 @@ class HassEntity:
 
     def __init__(self, ref: Reference) -> None:
         # remember to mark values not for serialization to json as private
+        if not ref.hass_entity_type:
+            raise ValueError(f'Reference "{ref.device.name}/{ref.topic}" has no hass_entity_type')
+        entity_type: str = ref.hass_entity_type
         self._ref = ref
-        self._entity_type = ref.hass_entity_type
+        self._entity_type = entity_type
         mqttc = ref.mqttc
 
-        self.platform: str = self._entity_type
+        self.platform: str = entity_type
         pretty = ref.topic.replace('-', ' ').replace('_', ' ')
         self.name = pretty[:1].upper() + pretty[1:]
         self.unique_id: str = _ha_id_from_str(f'{__myname_short__}-{ref.device.ow_id}-{ref.topic}')
-        self.default_entity_id: str = (f'{self._entity_type}.'
+        self.default_entity_id: str = (f'{entity_type}.'
                                        + _ha_entity_id_from_str(f'{ENTITY_ID_PREFIX}_{ref.device.name}_{ref.topic}'))
         if ref.is_readable:
             self.state_topic: str = mqttc.get_topic_reference_state(ref.device.topic_id, ref.topic)
@@ -296,7 +307,7 @@ class HassEntity:
         return _ha_id_from_str(self._ref.topic)
 
     def get_autodiscovery_dict(self) -> dict:
-        return _to_json_obj(self)
+        return _to_json_obj_dict(self)
 
 
 ###################################################################################################################
