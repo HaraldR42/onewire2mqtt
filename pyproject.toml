@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onewire2mqtt"
+dynamic = ["version"]
+description = "Bridge between 1-wire (OWFS owserver) and MQTT, with Home Assistant MQTT discovery"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "GPL-3.0-or-later"}
+authors = [{name = "Harald Roelle"}]
+keywords = ["1-wire", "onewire", "owfs", "owserver", "mqtt", "home-assistant", "ds18b20"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Home Automation",
+]
+dependencies = [
+    "paho-mqtt>=2.0",
+    "PyYAML>=6.0",
+]
+
+[project.scripts]
+onewire2mqtt = "onewire2mqtt.main:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "onewire2mqtt.globals.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["onewire2mqtt*"]

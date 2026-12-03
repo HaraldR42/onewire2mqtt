@@ -1,0 +1,164 @@
+# Written using Claude Code (https://claude.com/claude-code), see README.md.
+#
+# Scanning the 1-wire bus via owserver: runtime auto-discovery of devices and the --scan helper.
+#
+
+import asyncio
+from typing import Callable
+
+from .families import family_info, default_references, is_ow_id
+from . import onewire_slaves
+from .globals import logger
+from .onewire_objects import Device, OwBus
+from .owserver_client import OwServerClient, OwError
+
+_HUB_FAMILY = '1F'
+_HUB_BRANCHES = ('main', 'aux')
+_MAX_HUB_DEPTH = 3
+
+
+async def scan_bus(lister: OwServerClient | OwBus, root: str = '/', depth: int = 0) -> list[tuple[str, str]]:
+    """Returns a list of (1-wire id, owfs path) for all devices found below root, descending into DS2409 hubs."""
+    found = []
+    for entry in await lister.dir(root):
+        name = entry.rstrip('/').split('/')[-1]
+        if not is_ow_id(name):
+            continue    # bus.0, settings, simultaneous, ...
+        path = f'{root.rstrip("/")}/{name}'
+        found.append((name, path))
+        if name.startswith(_HUB_FAMILY) and depth < _MAX_HUB_DEPTH:
+            for branch in _HUB_BRANCHES:
+                try:
+                    found.extend(await scan_bus(lister, f'{path}/{branch}', depth + 1))
+                except OwError as e:
+                    logger.debug(f'Cannot scan hub branch {path}/{branch}: {e}')
+    return found
+
+
+class DeviceDiscoverer:
+
+    def __init__(self, bus: OwBus, rate: float, template: dict, excluded: set[str],
+                 create_device: Callable[[dict], Device | None], on_new_device: Callable[[Device], None]):
+        self.bus = bus
+        self.rate = float(rate)
+        self.template = template
+        self.excluded = excluded
+        self.create_device = create_device
+        self.on_new_device = on_new_device
+        self.runtask = None
+
+    async def discover_once(self, task_group: asyncio.TaskGroup) -> list[Device]:
+        new_devices = []
+        for ow_id, path in await scan_bus(self.bus):
+            if ow_id in Device.all_ids or ow_id in self.excluded:
+                continue
+            fam = family_info(ow_id[:2])
+            logger.info(f'Discovered new device {ow_id} ({fam.chip if fam else "unknown family"}) at {path}')
+            dev = self.create_device(self.template | {'id': ow_id, 'path': path})
+            if dev is None:
+                self.excluded.add(ow_id)    # do not try again
+                continue
+            dev.start(task_group)
+            if self.bus.is_connected():
+                dev.enable()
+            self.on_new_device(dev)
+            new_devices.append(dev)
+        return new_devices
+
+    def run_workloop(self, task_group: asyncio.TaskGroup) -> None:
+        #...........................................................................................
+        async def workloop() -> None:
+            try:
+                while True:
+                    if self.bus.is_connected():
+                        try:
+                            await self.discover_once(task_group)
+                        except Exception as e:
+                            logger.error(f'Error during bus discovery: {e}')
+                        await asyncio.sleep(self.rate)
+                    else:
+                        await asyncio.sleep(1.0)
+            except asyncio.CancelledError:
+                logger.debug('Discovery task stopped.')
+                raise
+        #...........................................................................................
+        self.runtask = task_group.create_task(workloop())
+
+
+def extract_yaml_section(text: str, section: str) -> str | None:
+    """Raw text of a top level section of a yaml file (comments and tags like !env kept), None if not found.
+    Comments and blank lines between the section and the next one are left out."""
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.split('#', 1)[0].rstrip() == f'{section}:'), None)
+    if start is None:
+        return None
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or lines[end][0] in ' \t#'):
+        end += 1
+    while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith('#')):
+        end -= 1        # trailing comments usually belong to the next section
+    return '\n'.join(lines[start:end])
+
+
+async def build_scan_report(client: OwServerClient, temp_scale: str = 'C', daemon_section: str | None = None,
+                            source: str | None = None, discovery_section: str | None = None) -> str:
+    """Scan the bus and return a yaml config skeleton with all devices found. daemon_section and discovery_section
+    (raw yaml text, e.g. copied from the current config file) are put in front of the devices. Without
+    daemon_section, a minimal Daemon section is generated."""
+    devices = await scan_bus(client)
+    lines = [
+        f'# Generated by "onewire2mqtt --scan" from {client}',
+        f'# {len(devices)} device(s) found.',
+        '#',
+        '# Devices without "References" get the default references of their family.',
+        '# Add "References" to override or extend them (matched by topic), see doc/config.md.',
+        '',
+    ]
+    if daemon_section:
+        lines += [f'# Daemon section copied from {source or "the config file"}', daemon_section]
+    else:
+        lines += [
+            'Daemon:',
+            f'  ow-host: {client.host}',
+            f'  ow-port: {client.port}',
+            '  mqtt-host: localhost',
+            '  add-to-homeassistant: true',
+        ]
+    if discovery_section:
+        lines += ['', f'# Discovery section copied from {source or "the config file"}', discovery_section]
+    lines += ['', 'Devices:']
+    for ow_id, path in devices:
+        fam = family_info(ow_id[:2])
+        try:
+            chip = (await client.read_str(f'{path}/type')).strip()
+        except Exception:
+            chip = fam.chip if fam else 'unknown'
+        lines.append('')
+        slave = onewire_slaves.parse_id(ow_id)
+        if slave:
+            chip = slave.model
+            lines.append(f'  # {chip} - 1wS {slave.subtype.sensor} (DS2433 emulation, device version {slave.device_version})')
+            try:
+                mem = await client.read(f'/uncached{path}/memory', size=onewire_slaves.MEMORY_SIZE)
+                for key, value in onewire_slaves.decode_memory(slave.subtype, mem).items():
+                    lines.append(f'  #   {key} = {value}')
+            except Exception as e:
+                lines.append(f'  #   memory: {e}')
+        else:
+            lines.append(f'  # {chip}' + (f' - {fam.description}' if fam else ' - no family defaults known'))
+        refs = default_references(ow_id[:2], temp_scale, ow_id)
+        for ref in refs:
+            if ref['property'].startswith('@'):
+                continue
+            try:
+                value = (await client.read_str(f'{path}/{ref["property"]}')).strip()
+                lines.append(f'  #   {ref["property"]} = {value}')
+            except Exception as e:
+                lines.append(f'  #   {ref["property"]}: {e}')
+        lines.append(f'  - id: {ow_id}')
+        lines.append(f'    name: {chip.lower()}-{ow_id[3:].lower()}')
+        if path != f'/{ow_id}':
+            lines.append(f'    path: {path}')
+        if not refs:
+            lines.append('    References: []   # TODO: add references')
+    return '\n'.join(lines) + '\n'

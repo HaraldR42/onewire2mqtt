@@ -1,0 +1,41 @@
+# Example: Many DS18B20 temperature sensors on heating pipes.
+# Uses simultaneous conversion: all sensors convert at once, so a poll of 20 sensors takes ~1s instead of ~15s.
+
+Daemon:
+  ow-host: localhost
+  mqtt-host: mqtt.server.at.some.addr
+  mqtt-user: onewire
+  mqtt-pass: !env MQTT_PASSWORD           # taken from the environment
+
+  simultaneous-temperature: true
+  simultaneous-rate: 30
+  publish-seconds: 600
+
+  add-to-homeassistant: true
+
+Devices:
+
+  - id: 28.FF4A1B2C3D01
+    name: heating-flow
+    _ui_name: "Heating flow"
+    suggested_area: Boiler room
+    # no References: the DS18B20 family default (temperature, 85°C power-on value suppressed) is used
+
+  - id: 28.FF4A1B2C3D02
+    name: heating-return
+    _ui_name: "Heating return"
+    suggested_area: Boiler room
+
+  - id: 28-0316a2794bff                   # linux w1 notation works too
+    name: hot-water
+    _ui_name: "Hot water tank"
+    suggested_area: Boiler room
+    References:
+      - property: temperature
+        offset: -0.3                      # calibration
+        format-str: "%.1f"
+        hass_entity_type: sensor
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°C"
+        invalid-values: []                # hot water can really reach 85°C

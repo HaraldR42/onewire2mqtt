@@ -1,0 +1,32 @@
+# systemd unit for onewire2mqtt
+#
+# Installation (example):
+#   sudo python3 -m venv /opt/onewire2mqtt
+#   sudo /opt/onewire2mqtt/bin/pip install /path/to/onewire2mqtt
+#   sudo mkdir -p /etc/onewire2mqtt && sudo cp config/example-full.yaml /etc/onewire2mqtt/onewire2mqtt.yaml
+#   sudo cp contrib/onewire2mqtt.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now onewire2mqtt
+#
+# Secrets can go into /etc/onewire2mqtt/env (e.g. MQTT_PASSWORD=...) and be referenced
+# in the yaml config as "mqtt-pass: !env MQTT_PASSWORD".
+
+[Unit]
+Description=onewire2mqtt - 1-wire (owserver) to MQTT bridge
+Documentation=file:///opt/onewire2mqtt
+After=network-online.target owserver.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/onewire2mqtt/bin/onewire2mqtt --config /etc/onewire2mqtt/onewire2mqtt.yaml
+EnvironmentFile=-/etc/onewire2mqtt/env
+Restart=on-failure
+RestartSec=10
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

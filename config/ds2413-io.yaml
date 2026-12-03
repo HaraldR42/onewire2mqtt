@@ -1,0 +1,48 @@
+# Example: DS2413 dual channel switch used as door contact (input A) and relay driver (output B),
+# plus a DS2423 counter for a S0 energy meter and an iButton presence key.
+
+Daemon:
+  ow-host: localhost
+  mqtt-host: mqtt.server.at.some.addr
+  add-to-homeassistant: true
+  hass-discovery-prefix: homeassistant
+
+Devices:
+
+  - id: 3A.0000001A2B3C
+    name: garage
+    _ui_name: Garage
+    poll-rate: 1                          # inputs need fast polling
+    References:
+      - property: sensed.A
+        topic: door
+        data-type: bool
+        hass_entity_type: binary_sensor
+        device_class: garage_door
+        name: Door
+      - property: PIO.B
+        topic: light
+        writeable: true
+        hass_entity_type: switch
+        name: Light
+
+  - id: 1D.0000000F00AA
+    name: energy-meter
+    manufacturer: Generic
+    model: S0 counter via DS2423
+    References:
+      - property: counter.A
+        topic: energy
+        scaling: 0.001                    # 1000 impulses per kWh
+        format-str: "%.3f"
+        poll-rate: 60
+        hass_entity_type: sensor
+        device_class: energy
+        state_class: total_increasing
+        unit_of_measurement: kWh
+
+  - id: 01.000012345678
+    name: key-harald
+    _ui_name: "Key Harald"
+    poll-rate: 2
+    # family default for DS2401: binary_sensor "present" (device_class presence)

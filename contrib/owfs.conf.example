@@ -1,0 +1,20 @@
+# Minimal /etc/owfs.conf for owserver (Debian/Ubuntu/Raspberry Pi OS: "sudo apt install owserver")
+#
+# Pick the line matching your 1-wire bus master:
+
+# USB adapter DS9490R / DS2490
+server: usb = all
+
+# Serial / USB-serial adapter based on DS2480B (e.g. LinkUSB)
+#server: device = /dev/ttyUSB0
+
+# I2C bus master DS2482-100/-800 (e.g. Raspberry Pi hat)
+#server: i2c = /dev/i2c-1:ALL
+
+# Linux kernel w1 subsystem (GPIO bit-banging on a Raspberry Pi, needs "dtoverlay=w1-gpio")
+#server: w1
+
+# Address owserver listens on. Use 0.0.0.0:4304 if onewire2mqtt runs in a container or on another host.
+server: port = localhost:4304
+
+# Do not start the FUSE file system / http / ftp servers: onewire2mqtt only needs owserver.

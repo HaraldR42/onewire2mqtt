@@ -1,0 +1,98 @@
+# Example showing all daemon options and most device/reference options. See doc/config.md for details.
+
+Daemon:
+  # owserver
+  ow-host: localhost
+  ow-port: 4304
+  ow-timeout: 5.0
+  ow-persistent: true
+  ow-uncached: false
+  ow-check-rate: 10
+  temperature-scale: C
+
+  # MQTT broker
+  mqtt-host: mqtt.server.at.some.addr
+  mqtt-port: 1883
+  # mqtt-clientid: ow2mqtt-myhost         # default: ow2mqtt-<hostname>
+  mqtt-user: onewire
+  mqtt-pass: !env MQTT_PASSWORD
+  # mqtt-use-tls: true
+  # mqtt-cacerts: /etc/ssl/certs/ca-certificates.crt
+  # mqtt-insecure: false
+  # mqtt-tls-version: tlsv1.2
+
+  # Publishing
+  mqtt-topic: onewire/
+  mqtt-value-qos: 0
+  publish-seconds: 300
+  retain-values: false
+  extended-topics: false                # true: also raw values / sensor diagnostics of 1wS devices
+
+  # Polling
+  poll-rate: 30
+  simultaneous-temperature: true
+  simultaneous-rate: 30
+  conversion-time: 1.0
+  max-consecutive-failures: 3
+  device-reenable-seconds: 120
+
+  # Discovery of devices not listed below
+  auto-discover: true
+  discover-rate: 300
+
+  diagnostics-rate: 600
+  add-to-homeassistant: true
+  hass-discovery-prefix: homeassistant
+  verbosity: info
+
+# Options applied to auto-discovered devices (device options, Default-* options, Home Assistant device options)
+Discovery:
+  poll-rate: 60
+  Default-format-str: "%.2f"
+  exclude:
+    - 28.FF0000000BAD                     # broken sensor, ignore
+
+Devices:
+
+  - id: 28.FF4A1B2C3D01
+    name: living-room
+    _ui_name: "Living room"
+    suggested_area: Living room
+
+  - id: 26.0000010A2B3C                   # DS2438 with HIH-4000 humidity sensor
+    name: bathroom
+    suggested_area: Bathroom
+    use-family-defaults: true             # keep temperature, VAD, VDD ...
+    References:
+      - topic: vdd                        # ... but drop VDD
+        enabled: false
+      - property: HIH4000/humidity        # ... and add humidity
+        topic: humidity
+        format-str: "%.0f"
+        hass_entity_type: sensor
+        device_class: humidity
+        state_class: measurement
+        unit_of_measurement: "%"
+
+  - id: 3A.0000001A2B3C
+    name: hallway-io
+    Default-hass_entity_type: binary_sensor
+    References:
+      - property: sensed.A
+        topic: motion
+        device_class: motion
+      - property: sensed.B
+        topic: window
+        device_class: window
+
+  - id: 12.0000002B3C4D                   # DS2406 behind a DS2409 hub
+    name: pump
+    path: /1F.0000000A1B2C/main/12.0000002B3C4D
+    References:
+      - property: PIO.A
+        topic: relay
+        writeable: true
+        hass_entity_type: switch
+
+  - id: 28.FF0000000BAD
+    enabled: false                        # also keeps it out of auto-discovery

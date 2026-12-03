@@ -1,0 +1,8 @@
+# Minimal configuration: find all devices on the bus automatically and add them to Home Assistant.
+# Every device gets the default references of its family (see doc/config.md, "Device families").
+
+Daemon:
+  ow-host: localhost
+  mqtt-host: mqtt.server.at.some.addr
+  auto-discover: true
+  add-to-homeassistant: true

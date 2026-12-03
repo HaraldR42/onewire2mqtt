@@ -1,0 +1,21 @@
+# Example: onewire2mqtt talking to an owserver running on the docker host.
+#
+#   docker compose up -d
+#
+# In config/onewire2mqtt.yaml set "ow-host: host.docker.internal" (or the host's IP),
+# and make owserver listen on an address reachable from the container (e.g. "server: port = 0.0.0.0:4304").
+
+services:
+  onewire2mqtt:
+    build: .
+    image: onewire2mqtt
+    container_name: onewire2mqtt
+    hostname: docker-ow2mqtt
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Berlin
+      # - MQTT_PASSWORD=secret     # use with "mqtt-pass: !env MQTT_PASSWORD" in the config
+    volumes:
+      - ./config/onewire2mqtt.yaml:/app/conf/onewire2mqtt.yaml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
